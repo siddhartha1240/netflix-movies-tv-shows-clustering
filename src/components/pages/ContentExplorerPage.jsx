@@ -12,10 +12,33 @@ import {
   Calendar,
   Clock,
   Layers,
+  X,
 } from 'lucide-react';
 import { CLUSTER_PALETTE, CLUSTER_BG_TINTS, formatNumber } from '../../utils/formatters';
 
 const PAGE_SIZE = 24;
+
+function normalizeSearchText(str = '') {
+  return str
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim();
+}
+
+function compactSearchText(str = '') {
+  return normalizeSearchText(str).replace(/\s+/g, '');
+}
+
+function matchesField(fieldValue, rawQuery, normQuery, compactQuery) {
+  if (!fieldValue) return false;
+  const rawField = fieldValue.toLowerCase();
+  if (rawField.includes(rawQuery)) return true;
+  if (normQuery && normalizeSearchText(fieldValue).includes(normQuery)) return true;
+  if (compactQuery && compactSearchText(fieldValue).includes(compactQuery)) return true;
+  return false;
+}
 
 export default function ContentExplorerPage({
   catalog,
@@ -62,6 +85,10 @@ export default function ContentExplorerPage({
     const yt = yearTo ? Number(yearTo) : null;
     const cl = clusterFilter !== 'ALL' ? Number(clusterFilter) : null;
 
+    const rawQuery = debouncedQuery.trim().toLowerCase();
+    const normQuery = rawQuery ? normalizeSearchText(debouncedQuery) : '';
+    const compactQuery = rawQuery ? compactSearchText(debouncedQuery) : '';
+
     const list = catalog.filter((item) => {
       if (typeFilter !== 'ALL' && item.type !== typeFilter) return false;
       if (ratingFilter !== 'ALL' && item.rating !== ratingFilter) return false;
@@ -76,10 +103,10 @@ export default function ContentExplorerPage({
         const countries = item.country.split(',').map((c) => c.trim());
         if (!countries.includes(countryFilter)) return false;
       }
-      if (debouncedQuery) {
-        const matchTitle = item.title.toLowerCase().includes(debouncedQuery);
-        const matchId = item.show_id.toLowerCase().includes(debouncedQuery);
-        const matchDir = item.director.toLowerCase().includes(debouncedQuery);
+      if (rawQuery) {
+        const matchTitle = matchesField(item.title, rawQuery, normQuery, compactQuery);
+        const matchId = item.show_id.toLowerCase().includes(rawQuery);
+        const matchDir = matchesField(item.director, rawQuery, normQuery, compactQuery);
         if (!matchTitle && !matchId && !matchDir) return false;
       }
       return true;
@@ -151,6 +178,18 @@ export default function ContentExplorerPage({
     setSortBy('title_asc');
   };
 
+  const handleSearchSubmit = (e) => {
+    e.preventDefault();
+    setDebouncedQuery(searchInput.trim().toLowerCase());
+    setPage(1);
+  };
+
+  const handleClearSearch = () => {
+    setSearchInput('');
+    setDebouncedQuery('');
+    setPage(1);
+  };
+
   if (loading || !catalog || !summary) {
     return (
       <div className="space-y-6">
@@ -201,17 +240,41 @@ export default function ContentExplorerPage({
 
         {/* Search + Primary Controls */}
         <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
-          <div className="md:col-span-5 relative">
-            <Search className="w-4 h-4 text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={searchInput}
-              onChange={(e) => setSearchInput(e.target.value)}
-              placeholder="Search title, director, or show_id (e.g., s104)..."
-              aria-label="Search titles"
-              className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-black/50 border border-white/10 text-sm text-white placeholder-zinc-500 focus:border-[#E50914] outline-none"
-            />
-          </div>
+          <form
+            onSubmit={handleSearchSubmit}
+            className="md:col-span-6 flex items-stretch gap-2"
+          >
+            <div className="relative flex-1 min-w-0">
+              <Search className="w-4 h-4 text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={searchInput}
+                onChange={(e) => setSearchInput(e.target.value)}
+                placeholder="Search title, director, or show_id (e.g., Spider-Man, s104)..."
+                aria-label="Search titles"
+                className="w-full pl-10 pr-9 py-2.5 rounded-xl bg-black/50 border border-white/10 text-sm text-white placeholder-zinc-500 focus:border-[#E50914] outline-none"
+              />
+              {searchInput && (
+                <button
+                  type="button"
+                  onClick={handleClearSearch}
+                  aria-label="Clear search query"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-md text-zinc-400 hover:text-white hover:bg-white/10 transition-colors"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+
+            <button
+              type="submit"
+              aria-label="Search catalog titles"
+              className="shrink-0 inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#E50914] hover:bg-[#F40612] text-white text-xs sm:text-sm font-semibold shadow-redGlow transition-colors"
+            >
+              <Search className="w-4 h-4" />
+              <span>Search</span>
+            </button>
+          </form>
 
           <div className="md:col-span-3 flex rounded-xl bg-black/50 p-1 border border-white/10 text-xs">
             {['ALL', 'Movie', 'TV Show'].map((fmt) => (
@@ -230,7 +293,7 @@ export default function ContentExplorerPage({
             ))}
           </div>
 
-          <div className="md:col-span-4 flex items-center gap-2">
+          <div className="md:col-span-3 flex items-center gap-2">
             <SlidersHorizontal className="w-4 h-4 text-zinc-400 shrink-0 hidden sm:block" />
             <select
               value={sortBy}
@@ -333,7 +396,9 @@ export default function ContentExplorerPage({
       {/* Content Cards Grid */}
       {pageItems.length === 0 ? (
         <div className="glass-card rounded-2xl p-12 text-center space-y-3">
-          <p className="text-base font-semibold text-white">No matching titles found</p>
+          <p className="text-base font-semibold text-white">
+            No matching titles found in the dataset
+          </p>
           <p className="text-xs text-zinc-400 max-w-md mx-auto">
             Try clearing one or more filters or broadening your search query.
           </p>
