@@ -10,6 +10,7 @@ import {
   Layers,
   Tag,
   Cpu,
+  X,
 } from 'lucide-react';
 import {
   CLUSTER_BG_TINTS,
@@ -17,6 +18,19 @@ import {
   getSharedGenres,
   computeSvdTopSimilar,
 } from '../../utils/formatters';
+
+function normalizeSearchText(str = '') {
+  return str
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim();
+}
+
+function compactSearchText(str = '') {
+  return normalizeSearchText(str).replace(/\s+/g, '');
+}
 
 export default function SimilarityPage({
   catalog,
@@ -30,6 +44,8 @@ export default function SimilarityPage({
   onSelectTitle,
 }) {
   const [query, setQuery] = useState('');
+  const [dropdownOpen, setDropdownOpen] = useState(false);
+  const [submittedNoMatch, setSubmittedNoMatch] = useState(false);
   const [mode, setMode] = useState('tfidf'); // 'tfidf' | 'svd'
   const [formatFilter, setFormatFilter] = useState('ALL'); // 'ALL' | 'Movie' | 'TV Show'
 
@@ -64,17 +80,70 @@ export default function SimilarityPage({
       .filter(Boolean);
   }, [catalog]);
 
-  const searchSuggestions = useMemo(() => {
-    if (!catalog || !query.trim()) return [];
-    const q = query.trim().toLowerCase();
-    return catalog
-      .filter(
-        (c) =>
-          c.title.toLowerCase().includes(q) ||
-          c.show_id.toLowerCase() === q
-      )
-      .slice(0, 8);
+  const searchMatches = useMemo(() => {
+    const rawQuery = query.trim().toLowerCase();
+    if (!catalog || !rawQuery) return [];
+
+    const normQuery = normalizeSearchText(query);
+    const compactQuery = compactSearchText(query);
+
+    const exact = [];
+    const prefix = [];
+    const partial = [];
+
+    for (const c of catalog) {
+      const rawTitle = c.title.toLowerCase();
+      const normTitle = normalizeSearchText(c.title);
+      const compactTitle = compactSearchText(c.title);
+      const idLower = c.show_id.toLowerCase();
+
+      if (
+        rawTitle === rawQuery ||
+        idLower === rawQuery ||
+        (normQuery && normTitle === normQuery) ||
+        (compactQuery && compactTitle === compactQuery)
+      ) {
+        exact.push(c);
+      } else if (
+        rawTitle.startsWith(rawQuery) ||
+        (normQuery && normTitle.startsWith(normQuery)) ||
+        (compactQuery && compactTitle.startsWith(compactQuery))
+      ) {
+        prefix.push(c);
+      } else if (
+        rawTitle.includes(rawQuery) ||
+        (normQuery && normTitle.includes(normQuery)) ||
+        (compactQuery && compactTitle.includes(compactQuery))
+      ) {
+        partial.push(c);
+      }
+    }
+
+    return [...exact, ...prefix, ...partial];
   }, [catalog, query]);
+
+  const searchSuggestions = useMemo(
+    () => searchMatches.slice(0, 8),
+    [searchMatches]
+  );
+
+  const handleSelectSeed = (item) => {
+    onChangeSeedTitle(item);
+    setQuery('');
+    setDropdownOpen(false);
+    setSubmittedNoMatch(false);
+  };
+
+  const handleSearchSubmit = (e) => {
+    e.preventDefault();
+    if (!query.trim()) return;
+    if (searchMatches.length > 0) {
+      handleSelectSeed(searchMatches[0]);
+    } else {
+      setSubmittedNoMatch(true);
+      setDropdownOpen(true);
+    }
+  };
 
   const similarItems = useMemo(() => {
     if (!activeSeed || !catalog) return [];
@@ -192,43 +261,105 @@ export default function SimilarityPage({
 
       {/* Title Selector + Quick Seeds */}
       <div className="glass-card rounded-2xl p-5 space-y-4">
-        <div className="relative">
-          <Search className="w-4 h-4 text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search any of the 7,787 titles to use as a similarity seed..."
-            aria-label="Search seed title for similarity"
-            className="w-full pl-10 pr-4 py-3 rounded-xl bg-black/50 border border-white/15 text-sm text-white placeholder-zinc-500 focus:border-[#E50914] outline-none"
-          />
-
-          {searchSuggestions.length > 0 && (
-            <div className="absolute left-0 right-0 top-full mt-2 z-30 rounded-xl bg-[#18181e] border border-white/15 shadow-cinematic overflow-hidden">
-              {searchSuggestions.map((s) => (
+        <form onSubmit={handleSearchSubmit} className="relative">
+          <div className="flex items-stretch gap-2.5">
+            <div className="relative flex-1 min-w-0">
+              <Search className="w-4 h-4 text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={query}
+                onChange={(e) => {
+                  setQuery(e.target.value);
+                  setDropdownOpen(true);
+                  setSubmittedNoMatch(false);
+                }}
+                onFocus={() => {
+                  if (query.trim()) setDropdownOpen(true);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') {
+                    setDropdownOpen(false);
+                  }
+                }}
+                placeholder="Search any of the 7,787 titles (e.g., Spider-Man, 3%, Inception)..."
+                aria-label="Search seed title for similarity"
+                className="w-full pl-10 pr-9 py-3 rounded-xl bg-black/50 border border-white/15 text-sm text-white placeholder-zinc-500 focus:border-[#E50914] outline-none"
+              />
+              {query && (
                 <button
-                  key={s.show_id}
                   type="button"
                   onClick={() => {
-                    onChangeSeedTitle(s);
                     setQuery('');
+                    setDropdownOpen(false);
+                    setSubmittedNoMatch(false);
                   }}
-                  className="w-full text-left px-4 py-2.5 hover:bg-white/[0.08] flex items-center justify-between gap-3 border-b border-white/[0.05] last:border-b-0"
+                  aria-label="Clear search query"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-md text-zinc-400 hover:text-white hover:bg-white/10 transition-colors"
                 >
-                  <div className="min-w-0">
-                    <div className="text-sm font-medium text-white truncate">
-                      {s.title}
-                    </div>
-                    <div className="text-[11px] text-zinc-400 truncate">
-                      {s.show_id} • {s.type} • {s.release_year} • {s.listed_in}
-                    </div>
-                  </div>
-                  <ArrowRight className="w-4 h-4 text-zinc-400 shrink-0" />
+                  <X className="w-3.5 h-3.5" />
                 </button>
-              ))}
+              )}
+            </div>
+
+            <button
+              type="submit"
+              aria-label="Search matching title"
+              className="shrink-0 inline-flex items-center justify-center gap-2 px-4 sm:px-5 py-3 rounded-xl bg-[#E50914] hover:bg-[#F40612] text-white text-sm font-semibold shadow-redGlow transition-colors"
+            >
+              <Search className="w-4 h-4" />
+              <span>Search</span>
+            </button>
+          </div>
+
+          {dropdownOpen && query.trim() && (
+            <div className="absolute left-0 right-0 top-full mt-2 z-30 rounded-xl bg-[#18181e] border border-white/15 shadow-cinematic overflow-hidden">
+              {searchSuggestions.length > 0 ? (
+                searchSuggestions.map((s) => (
+                  <button
+                    key={s.show_id}
+                    type="button"
+                    onClick={() => handleSelectSeed(s)}
+                    className="w-full text-left px-4 py-2.5 hover:bg-white/[0.08] flex items-center justify-between gap-3 border-b border-white/[0.05] last:border-b-0"
+                  >
+                    <div className="min-w-0">
+                      <div className="text-sm font-medium text-white truncate">
+                        {s.title}
+                      </div>
+                      <div className="text-[11px] text-zinc-400 truncate">
+                        {s.show_id} • {s.type} • {s.release_year} • {s.listed_in}
+                      </div>
+                    </div>
+                    <ArrowRight className="w-4 h-4 text-zinc-400 shrink-0" />
+                  </button>
+                ))
+              ) : (
+                <div className="px-4 py-3.5 text-xs text-zinc-300 flex items-center justify-between gap-2">
+                  <span>No matching titles found in the dataset</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setQuery('');
+                      setDropdownOpen(false);
+                      setSubmittedNoMatch(false);
+                    }}
+                    className="text-[11px] text-[#E50914] hover:text-red-400 font-medium shrink-0"
+                  >
+                    Clear
+                  </button>
+                </div>
+              )}
             </div>
           )}
-        </div>
+        </form>
+
+        {submittedNoMatch && query.trim() && (
+          <div
+            role="status"
+            className="rounded-xl px-4 py-2.5 bg-[#E50914]/10 border border-[#E50914]/35 text-xs text-red-200"
+          >
+            No matching titles found in the dataset
+          </div>
+        )}
 
         {quickExamples.length > 0 && (
           <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -237,7 +368,7 @@ export default function SimilarityPage({
               <button
                 key={ex.show_id}
                 type="button"
-                onClick={() => onChangeSeedTitle(ex)}
+                onClick={() => handleSelectSeed(ex)}
                 className={`px-3 py-1 rounded-full border transition-colors ${
                   activeSeed?.show_id === ex.show_id
                     ? 'bg-[#E50914] border-[#E50914] text-white'
@@ -402,7 +533,7 @@ export default function SimilarityPage({
                   </button>
                   <button
                     type="button"
-                    onClick={() => onChangeSeedTitle(item)}
+                    onClick={() => handleSelectSeed(item)}
                     className="inline-flex items-center gap-1 text-xs font-semibold text-[#E50914] hover:text-red-400 transition-colors"
                   >
                     Use as Seed
