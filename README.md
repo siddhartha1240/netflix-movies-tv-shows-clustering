@@ -145,4 +145,13 @@ NETFLIX MOVIES AND TV SHOWS CLUSTERING.csv
 
 ---
 
+## 🚀 Live Dashboard
+
+[Launch Netflix Content Intelligence](https://netflix-movies-tv-shows-clustering.vercel.app/)
+
+An interactive dashboard for Netflix content analysis,
+machine learning clustering and similar content discovery.
+
+Built using React and Vite, and deployed on Vercel.
+
 ⭐ If you find this project useful, consider starring the repository.
