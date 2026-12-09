@@ -78,6 +78,17 @@ npm run preview
    - **Output Directory:** `dist`
 4. `vercel.json` is already configured with SPA rewrites (`/(.*) -> /index.html`). No environment variables, databases, or backend servers are required.
 
+   ### Deployment Configuration
+
+- Frontend: React.js
+- Build Tool: Vite
+- Version Control: Git & GitHub
+- Hosting Platform: Vercel
+- Build Command: npm run build
+- Output Directory: dist
+- Deployment Branch: main
+
+
 ## 🚀 Live Dashboard
 
 [Launch Netflix Content Intelligence](https://netflix-movies-tv-shows-clustering.vercel.app/)
