@@ -77,3 +77,12 @@ npm run preview
    - **Build Command:** `npm run build`
    - **Output Directory:** `dist`
 4. `vercel.json` is already configured with SPA rewrites (`/(.*) -> /index.html`). No environment variables, databases, or backend servers are required.
+
+## 🚀 Live Dashboard
+
+[Launch Netflix Content Intelligence](https://netflix-movies-tv-shows-clustering.vercel.app/)
+
+An interactive dashboard for Netflix content analysis,
+machine learning clustering and similar content discovery.
+
+Built using React and Vite, and deployed on Vercel.
